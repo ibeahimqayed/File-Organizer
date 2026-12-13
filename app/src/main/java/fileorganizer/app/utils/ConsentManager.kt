@@ -34,10 +34,17 @@ object ConsentManager {
         if ((activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             // UMP honors this only on a recognized test device (such as an emulator).
             val debugSettings = ConsentDebugSettings.Builder(activity)
+                .addTestDeviceHashedId("E5532D4441EA61DAA46403DA891716BD")
                 .setDebugGeography(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_EEA)
                 .build()
             paramsBuilder.setConsentDebugSettings(debugSettings)
             Log.d(TAG, "Debug-only UMP EEA geography requested (test devices only).")
+        }
+        // Debug-only QA: simulate a first-time user on each launch.
+        // Never reset consent in production builds.
+        if ((activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            information.reset()
+            Log.d(TAG, "Debug-only UMP consent state reset for testing.")
         }
         val params = paramsBuilder.build()
 
