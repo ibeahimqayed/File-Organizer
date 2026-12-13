@@ -145,4 +145,6 @@ dependencies {
   
   // Google AdMob
   implementation(libs.play.services.ads)
+  // Google UMP: request consent before any AdMob ad request.
+  implementation("com.google.android.ump:user-messaging-platform:4.0.0")
 }
