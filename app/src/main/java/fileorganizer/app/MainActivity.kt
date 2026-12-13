@@ -53,6 +53,13 @@ class MainActivity : ComponentActivity() {
       e.printStackTrace()
     }
 
+    // UMP refreshes consent at every launch before the ads SDK can initialize.
+    try {
+      fileorganizer.app.utils.ConsentManager.requestConsent(this)
+    } catch (e: Exception) {
+      android.util.Log.e("MainActivity", "Unable to start UMP consent flow", e)
+    }
+
     handleIntent(intent)
 
     val prefs = getSharedPreferences("Settings", android.content.Context.MODE_PRIVATE)
