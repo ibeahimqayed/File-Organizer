@@ -48,6 +48,7 @@
     <string name="settings_share_app">مشاركة التطبيق</string>
     <string name="settings_rate_us">قيمنا على المتجر</string>
     <string name="settings_privacy_policy">سياسة الخصوصية</string>
+    <string name="settings_ad_privacy_options">خيارات خصوصية الإعلانات</string>
     <string name="settings_icon_desc">الإعدادات</string>
     <string name="settings_cache_size_prefix">المساحة المؤقتة: </string>
     <string name="settings_save_location_desc">تُحفظ الملفات تلقائياً في مجلدات الهاتف الأساسية (ولا يمكن تغييره لأسباب تقنية)</string>

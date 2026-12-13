@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fileorganizer.app.R
+import fileorganizer.app.utils.ConsentManager
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,6 +45,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    val privacyOptionsRequired by ConsentManager.privacyOptionsRequired.collectAsState()
     val appVersion = remember(context) {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     }
@@ -84,6 +87,17 @@ fun SettingsScreen(
                     onClick = onNavigateToSubscription,
                     tint = fileorganizer.app.theme.ToolYellow
                 )
+            }
+
+            if (privacyOptionsRequired) {
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingsItemCard {
+                    SettingsRowItem(
+                        icon = Icons.Filled.PrivacyTip,
+                        title = stringResource(id = R.string.settings_ad_privacy_options),
+                        onClick = { ConsentManager.showPrivacyOptions(context) }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
