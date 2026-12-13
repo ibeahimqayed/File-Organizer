@@ -21,7 +21,9 @@ object AdHelper {
     private var isMobileAdsInitializing = false
 
     private fun isBlockedByEntitlement(): Boolean {
-        return !BillingManager.entitlementReady.value || BillingManager.isPremium.value
+        return !BillingManager.entitlementReady.value ||
+            BillingManager.isPremium.value ||
+            !ConsentManager.canRequestAds()
     }
 
     fun syncForEntitlement(context: Context) {
@@ -32,7 +34,7 @@ object AdHelper {
         )
 
         if (isBlockedByEntitlement()) {
-            Log.d(TAG, "Ads blocked by Premium entitlement state.")
+            Log.d(TAG, "Ads blocked by entitlement or UMP consent state.")
             clearInterstitialAd()
             return
         }
@@ -42,7 +44,7 @@ object AdHelper {
 
     fun loadInterstitialAd(context: Context) {
         if (isBlockedByEntitlement()) {
-            Log.d(TAG, "Ad load skipped because entitlement blocks ads.")
+            Log.d(TAG, "Ad load skipped: Premium entitlement or UMP consent not ready.")
             clearInterstitialAd()
             return
         }
@@ -57,7 +59,7 @@ object AdHelper {
 
     private fun ensureMobileAdsInitialized(context: Context) {
         if (isBlockedByEntitlement()) {
-            Log.d(TAG, "AdMob initialization skipped because entitlement blocks ads.")
+            Log.d(TAG, "AdMob initialization skipped: Premium entitlement or UMP consent not ready.")
             clearInterstitialAd()
             return
         }
@@ -97,7 +99,7 @@ object AdHelper {
 
     private fun loadInterstitialAdInternal(context: Context) {
         if (isBlockedByEntitlement()) {
-            Log.d(TAG, "Internal ad load skipped because entitlement blocks ads.")
+            Log.d(TAG, "Internal ad load skipped: Premium entitlement or UMP consent not ready.")
             clearInterstitialAd()
             return
         }
@@ -146,7 +148,7 @@ object AdHelper {
         )
 
         if (isBlockedByEntitlement()) {
-            Log.d(TAG, "Ad show skipped because entitlement blocks ads.")
+            Log.d(TAG, "Ad show skipped: Premium entitlement or UMP consent not ready.")
             onAdDismissed()
             return
         }
