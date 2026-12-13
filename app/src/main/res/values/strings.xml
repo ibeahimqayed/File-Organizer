@@ -49,6 +49,7 @@
     <string name="settings_share_app">Share App</string>
     <string name="settings_rate_us">Rate Us</string>
     <string name="settings_privacy_policy">Privacy Policy</string>
+    <string name="settings_ad_privacy_options">Ad privacy choices</string>
     <string name="settings_icon_desc">Settings</string>
     <string name="settings_cache_size_prefix">Temporary Space: </string>
     <string name="settings_save_location_desc">Files are saved automatically in the phone\'s primary folders (cannot be changed for technical reasons)</string>
