@@ -63,6 +63,9 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {
+            // QA variant installs alongside the production Google Play app.
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-ump-test"
             // Use Android's normal debug signing key. Never reuse the release/upload key for debug builds.
         }
     }
