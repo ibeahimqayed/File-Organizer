@@ -1,6 +1,8 @@
 package fileorganizer.app.utils
 
 import android.app.Activity
+import android.content.pm.ApplicationInfo
+import com.google.android.ump.ConsentDebugSettings
 import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
@@ -28,7 +30,16 @@ object ConsentManager {
         currentLaunchResolved = false
         val information = UserMessagingPlatform.getConsentInformation(activity)
         consentInformation = information
-        val params = ConsentRequestParameters.Builder().build()
+        val paramsBuilder = ConsentRequestParameters.Builder()
+        if ((activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            // UMP honors this only on a recognized test device (such as an emulator).
+            val debugSettings = ConsentDebugSettings.Builder(activity)
+                .setDebugGeography(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_EEA)
+                .build()
+            paramsBuilder.setConsentDebugSettings(debugSettings)
+            Log.d(TAG, "Debug-only UMP EEA geography requested (test devices only).")
+        }
+        val params = paramsBuilder.build()
 
         // Refresh the user's consent status at each app launch, even if they
         // have previously made a choice.
