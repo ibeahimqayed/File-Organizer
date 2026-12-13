@@ -34,7 +34,7 @@ object ConsentManager {
         if ((activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             // UMP honors this only on a recognized test device (such as an emulator).
             val debugSettings = ConsentDebugSettings.Builder(activity)
-                .addTestDeviceHashedId("E5532D4441EA61DAA46403DA891716BD")
+                .addTestDeviceHashedId("FB87AFA26046363BCD0B97033B2F51E5")
                 .setDebugGeography(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_EEA)
                 .build()
             paramsBuilder.setConsentDebugSettings(debugSettings)
