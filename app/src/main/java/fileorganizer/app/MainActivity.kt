@@ -53,13 +53,6 @@ class MainActivity : ComponentActivity() {
       e.printStackTrace()
     }
 
-    // UMP refreshes consent at every launch before the ads SDK can initialize.
-    try {
-      fileorganizer.app.utils.ConsentManager.requestConsent(this)
-    } catch (e: Exception) {
-      android.util.Log.e("MainActivity", "Unable to start UMP consent flow", e)
-    }
-
     handleIntent(intent)
 
     val prefs = getSharedPreferences("Settings", android.content.Context.MODE_PRIVATE)
@@ -103,6 +96,20 @@ class MainActivity : ComponentActivity() {
             val sharedUris by _sharedPdfUris.collectAsState()
             AppNavigation(sharedPdfUris = sharedUris) 
           } 
+        }
+      }
+    }
+
+    // Allow the Activity window and Compose content to finish installing before
+    // UMP can display a consent dialog. In the previous debug build, consent was
+    // requested before enableEdgeToEdge(), which could initialize a dialog too early
+    // and make Samsung's PhoneWindow fail during startup.
+    window.decorView.post {
+      if (!isFinishing && !isDestroyed) {
+        try {
+          fileorganizer.app.utils.ConsentManager.requestConsent(this)
+        } catch (e: Exception) {
+          android.util.Log.e("MainActivity", "Unable to start UMP consent flow", e)
         }
       }
     }
