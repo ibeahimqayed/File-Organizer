@@ -33,15 +33,15 @@ class ImagesToPdfViewModel : ViewModel() {
     private val _progress = MutableStateFlow(0)
     val progress = _progress.asStateFlow()
 
-    private val _resultMessage = MutableStateFlow<String?>(null)
-    val resultMessage = _resultMessage.asStateFlow()
+    internal val result = OperationResultState()
 
     fun addImages(uris: List<Uri>, maxLimitMsg: String) {
+        result.clear()
         val current = _selectedImages.value.toMutableList()
         current.addAll(uris)
         if (current.size > 3) {
             _selectedImages.value = current.take(3)
-            _resultMessage.value = maxLimitMsg
+            result.failure(maxLimitMsg)
         } else {
             _selectedImages.value = current
         }
@@ -75,18 +75,18 @@ class ImagesToPdfViewModel : ViewModel() {
 
     fun clearImages() {
         _selectedImages.value = emptyList()
-        _resultMessage.value = null
+        result.clear()
         _progress.value = 0
     }
 
     fun convertToPdf(context: Context, successMsg: String, failMsg: String) {
         val imagesToConvert = _selectedImages.value.toList()
-        if (imagesToConvert.isEmpty()) return
+        if (_isConverting.value || imagesToConvert.isEmpty()) return
         
         viewModelScope.launch {
             _isConverting.value = true
             _progress.value = 0
-            _resultMessage.value = null
+            result.clear()
             
             try {
                 withContext(Dispatchers.IO) {
@@ -235,7 +235,7 @@ class ImagesToPdfViewModel : ViewModel() {
 
                         withContext(Dispatchers.Main) {
                             _progress.value = 100
-                            _resultMessage.value = successMsg.replace("%1\$s", fileName)
+                            result.success(successMsg.replace("%1\$s", fileName))
                             _selectedImages.value = emptyList()
                         }
                     } catch (t: Throwable) {
@@ -261,7 +261,7 @@ class ImagesToPdfViewModel : ViewModel() {
                 t.printStackTrace()
                 withContext(Dispatchers.Main) {
                     _progress.value = 0
-                    _resultMessage.value = failMsg.replace("%1\$s", t.message ?: "")
+                    result.failure(failMsg.replace("%1\$s", t.message ?: ""))
                 }
             } finally {
                 withContext(Dispatchers.Main) {
