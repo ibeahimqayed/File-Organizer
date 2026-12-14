@@ -56,26 +56,6 @@ fun getFileNameFromUri(context: Context, uri: Uri): String {
     return result ?: context.getString(R.string.pdf_unknown_file)
 }
 
-@Composable
-fun ResultMessageView(resultMessage: String?, context: Context) {
-    if (resultMessage != null) {
-        Spacer(modifier = Modifier.height(16.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = resultMessage,
-                color = if (resultMessage.contains("نجاح") || resultMessage.contains("Success") || resultMessage.contains("success")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfToolsScreen(
@@ -90,7 +70,7 @@ fun PdfToolsScreen(
     val tabs = listOf(stringResource(id = R.string.pdf_tab_merge), stringResource(id = R.string.pdf_tab_delete))
 
     val isLoading by viewModel.isLoading.collectAsState()
-    val resultMessage by viewModel.resultMessage.collectAsState()
+    val result by viewModel.result.outcome.collectAsState()
 
     // State for Merge
     var mergeUris by remember(sharedPdfUris) { 
@@ -106,10 +86,10 @@ fun PdfToolsScreen(
             if (current.size > 5) {
                 mergeUris = current.take(5)
                 val maxMsg = context.getString(R.string.pdf_err_max_files)
-                viewModel.setResultMessage(maxMsg)
+                viewModel.result.failure(maxMsg)
             } else {
                 mergeUris = current
-                viewModel.clearResult()
+                viewModel.result.clear()
             }
         }
     }
@@ -125,12 +105,12 @@ fun PdfToolsScreen(
         if (uri != null) {
             deleteUri = uri
             pagesText = ""
-            viewModel.clearResult()
+            viewModel.result.clear()
         }
     }
 
-    LaunchedEffect(resultMessage) {
-        if (resultMessage?.contains("نجاح") == true || resultMessage?.contains("Success") == true || resultMessage?.contains("success") == true) {
+    LaunchedEffect(result?.succeeded) {
+        if (result?.succeeded == true) {
             mergeUris = emptyList()
             deleteUri = null
             if (selectedTabIndex == 1) {
@@ -155,7 +135,7 @@ fun PdfToolsScreen(
             )
         },
         floatingActionButton = {
-            if (resultMessage?.contains("نجاح") == true || resultMessage?.contains("Success") == true || resultMessage?.contains("success") == true) {
+            if (result?.succeeded == true) {
                 val currentContext = LocalContext.current
                 ExtendedFloatingActionButton(
                     onClick = {
@@ -186,7 +166,7 @@ fun PdfToolsScreen(
                         selected = selectedTabIndex == index,
                         onClick = { 
                             selectedTabIndex = index 
-                            viewModel.clearResult()
+                            viewModel.result.clear()
                         },
                         text = { Text(title, fontWeight = FontWeight.Bold) }
                     )
@@ -225,8 +205,7 @@ fun PdfToolsScreen(
                                     tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                                 )
                                 
-                                val context = LocalContext.current
-                                ResultMessageView(resultMessage, context)
+                                OperationResultMessage(viewModel.result)
                                 
                                 Spacer(modifier = Modifier.height(16.dp))
                                 Text(
@@ -268,8 +247,8 @@ fun PdfToolsScreen(
                                 val context = LocalContext.current
                                 Spacer(modifier = Modifier.height(8.dp))
                                 
-                                if (!resultMessage.isNullOrEmpty()) {
-                                    ResultMessageView(resultMessage, context)
+                                if (result != null) {
+                                    OperationResultMessage(viewModel.result)
                                     Spacer(modifier = Modifier.height(8.dp))
                                 }
 
@@ -347,13 +326,7 @@ fun PdfToolsScreen(
                                         val successMsg = context.getString(R.string.pdf_merge_success, "%1\$s")
                                         val failMsg = context.getString(R.string.pdf_merge_failed, "%1\$s")
                                         val minFilesMsg = context.getString(R.string.pdf_err_min_files)
-                                        if (mergeUris.size < 2) {
-                                            viewModel.mergePdfs(mergeUris, successMsg, failMsg, minFilesMsg)
-                                        } else {
-                                            fileorganizer.app.utils.AdHelper.showInterstitialAd(context) {
-                                                viewModel.mergePdfs(mergeUris, successMsg, failMsg, minFilesMsg)
-                                            }
-                                        }
+                                        viewModel.mergePdfs(mergeUris, successMsg, failMsg, minFilesMsg)
                                     },
                                     modifier = Modifier.fillMaxWidth().height(56.dp)
                                 ) {
@@ -376,8 +349,7 @@ fun PdfToolsScreen(
                                     tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                                 )
                                 
-                                val context = LocalContext.current
-                                ResultMessageView(resultMessage, context)
+                                OperationResultMessage(viewModel.result)
                                 
                                 Spacer(modifier = Modifier.height(16.dp))
                                 Text(
@@ -417,8 +389,7 @@ fun PdfToolsScreen(
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 
-                                val context = LocalContext.current
-                                ResultMessageView(resultMessage, context)
+                                OperationResultMessage(viewModel.result)
                                 
                                 Spacer(modifier = Modifier.height(16.dp))
                                 Card(
@@ -458,12 +429,10 @@ fun PdfToolsScreen(
                                             val emptyMsg = context.getString(R.string.pdf_err_empty_pages)
                                             val invalidMsg = context.getString(R.string.pdf_err_invalid_pages)
                                             val allPagesMsg = context.getString(R.string.pdf_err_delete_all)
-                                            if (pagesText.isBlank() || deleteUri == null) {
-                                                viewModel.deletePages(deleteUri ?: android.net.Uri.EMPTY, pagesText, successMsg, failMsg, emptyMsg, invalidMsg, allPagesMsg)
-                                            } else {
-                                                fileorganizer.app.utils.AdHelper.showInterstitialAd(context) {
-                                                    viewModel.deletePages(deleteUri!!, pagesText, successMsg, failMsg, emptyMsg, invalidMsg, allPagesMsg)
-                                                }
+                                            deleteUri?.let { uri ->
+                                                viewModel.deletePages(
+                                                    uri, pagesText, successMsg, failMsg, emptyMsg, invalidMsg, allPagesMsg
+                                                )
                                             }
                                         },
                                         modifier = Modifier.weight(1f).height(56.dp)

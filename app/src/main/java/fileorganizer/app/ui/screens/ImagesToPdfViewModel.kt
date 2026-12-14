@@ -33,15 +33,15 @@ class ImagesToPdfViewModel : ViewModel() {
     private val _progress = MutableStateFlow(0)
     val progress = _progress.asStateFlow()
 
-    private val _resultMessage = MutableStateFlow<String?>(null)
-    val resultMessage = _resultMessage.asStateFlow()
+    internal val result = OperationResultState()
 
     fun addImages(uris: List<Uri>, maxLimitMsg: String) {
+        result.clear()
         val current = _selectedImages.value.toMutableList()
         current.addAll(uris)
         if (current.size > 3) {
             _selectedImages.value = current.take(3)
-            _resultMessage.value = maxLimitMsg
+            result.failure(maxLimitMsg)
         } else {
             _selectedImages.value = current
         }
@@ -75,21 +75,21 @@ class ImagesToPdfViewModel : ViewModel() {
 
     fun clearImages() {
         _selectedImages.value = emptyList()
-        _resultMessage.value = null
+        result.clear()
         _progress.value = 0
     }
 
     fun convertToPdf(context: Context, successMsg: String, failMsg: String) {
         val imagesToConvert = _selectedImages.value.toList()
-        if (imagesToConvert.isEmpty()) return
+        if (_isConverting.value || imagesToConvert.isEmpty()) return
         
         viewModelScope.launch {
             _isConverting.value = true
             _progress.value = 0
-            _resultMessage.value = null
+            result.clear()
             
             try {
-                withContext(Dispatchers.IO) {
+                val savedName = withContext(Dispatchers.IO) {
                     val pdfDocument = PdfDocument()
                     val tempImages = mutableListOf<File>()
                     var outputUri: Uri? = null
@@ -233,11 +233,7 @@ class ImagesToPdfViewModel : ViewModel() {
                             throw IllegalStateException("Saved PDF could not be verified")
                         }
 
-                        withContext(Dispatchers.Main) {
-                            _progress.value = 100
-                            _resultMessage.value = successMsg.replace("%1\$s", fileName)
-                            _selectedImages.value = emptyList()
-                        }
+                        fileName
                     } catch (t: Throwable) {
                         outputUri?.let { uri -> deleteOutput(context, uri) }
                         throw t
@@ -257,11 +253,15 @@ class ImagesToPdfViewModel : ViewModel() {
                         }
                     }
                 }
+                // The output is verified and closed. Recording success must not trigger file cleanup.
+                result.success(successMsg.replace("%1\$s", savedName))
+                _progress.value = 100
+                _selectedImages.value = emptyList()
             } catch (t: Throwable) {
                 t.printStackTrace()
                 withContext(Dispatchers.Main) {
                     _progress.value = 0
-                    _resultMessage.value = failMsg.replace("%1\$s", t.message ?: "")
+                    result.failure(failMsg.replace("%1\$s", t.message ?: ""))
                 }
             } finally {
                 withContext(Dispatchers.Main) {

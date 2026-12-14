@@ -26,28 +26,20 @@ class PdfToolsViewModel(application: Application) : AndroidViewModel(application
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    private val _resultMessage = MutableStateFlow<String?>(null)
-    val resultMessage: StateFlow<String?> = _resultMessage.asStateFlow()
-
-    fun clearResult() {
-        _resultMessage.value = null
-    }
-
-    fun setResultMessage(message: String) {
-        _resultMessage.value = message
-    }
+    internal val result = OperationResultState()
 
     fun mergePdfs(uris: List<Uri>, successMsg: String, failMsg: String, minFilesMsg: String) {
+        if (_isLoading.value) return
         if (uris.size < 2) {
-            _resultMessage.value = minFilesMsg
+            result.failure(minFilesMsg)
             return
         }
 
         _isLoading.value = true
-        _resultMessage.value = null
+        result.clear()
 
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val outcome = withContext(Dispatchers.IO) {
                 val context = getApplication<Application>()
                 val tempFiles = mutableListOf<File>()
                 var outputUri: Uri? = null
@@ -114,7 +106,7 @@ class PdfToolsViewModel(application: Application) : AndroidViewModel(application
                         throw IllegalStateException("Merged PDF page count does not match")
                     }
 
-                    successMsg.replace("%1\$s", fileName)
+                    OperationResult(successMsg.replace("%1\$s", fileName), succeeded = true)
                 } catch (t: Throwable) {
                     t.printStackTrace()
 
@@ -132,7 +124,7 @@ class PdfToolsViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
 
-                    failMsg.replace("%1\$s", t.message ?: "")
+                    OperationResult(failMsg.replace("%1\$s", t.message ?: ""))
                 } finally {
                     tempFiles.forEach { tempFile ->
                         try {
@@ -143,22 +135,23 @@ class PdfToolsViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             }
+            result.publish(outcome)
             _isLoading.value = false
-            _resultMessage.value = result
         }
     }
 
     fun deletePages(uri: Uri, pagesString: String, successMsg: String, failMsg: String, emptyMsg: String, invalidMsg: String, allPagesMsg: String) {
+        if (_isLoading.value) return
         if (pagesString.isBlank()) {
-            _resultMessage.value = emptyMsg
+            result.failure(emptyMsg)
             return
         }
 
         _isLoading.value = true
-        _resultMessage.value = null
+        result.clear()
 
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val outcome = withContext(Dispatchers.IO) {
                 val context = getApplication<Application>()
                 var tempFile: File? = null
                 var outputUri: Uri? = null
@@ -167,11 +160,11 @@ class PdfToolsViewModel(application: Application) : AndroidViewModel(application
                     // Parse only the compact ranges first. Do not expand a value such
                     // as 1-9999999 into millions of integers before the PDF is opened.
                     val pageRanges = parsePageRanges(pagesString)
-                        ?: return@withContext invalidMsg
+                        ?: return@withContext OperationResult(invalidMsg)
 
                     tempFile = File.createTempFile("temp_pdf", ".pdf", context.cacheDir)
                     val inputStream = context.contentResolver.openInputStream(uri)
-                        ?: return@withContext failMsg.replace("%1\$s", "Unable to open PDF")
+                        ?: return@withContext OperationResult(failMsg.replace("%1\$s", "Unable to open PDF"))
 
                     inputStream.use { input ->
                         tempFile.outputStream().use { output ->
@@ -192,14 +185,14 @@ class PdfToolsViewModel(application: Application) : AndroidViewModel(application
                                 it.first !in 1..totalPages || it.last !in 1..totalPages
                             }
                         ) {
-                            return@withContext invalidMsg
+                            return@withContext OperationResult(invalidMsg)
                         }
 
                         val pagesToRemove = linkedSetOf<Int>()
                         pageRanges.forEach { range -> pagesToRemove.addAll(range) }
 
                         if (pagesToRemove.size >= totalPages) {
-                            return@withContext allPagesMsg
+                            return@withContext OperationResult(allPagesMsg)
                         }
 
                         // Remove from highest page number to lowest so indexes do not
@@ -235,7 +228,7 @@ class PdfToolsViewModel(application: Application) : AndroidViewModel(application
                             throw IllegalStateException("Saved PDF page count does not match")
                         }
 
-                        successMsg.replace("%1\$s", fileName)
+                        OperationResult(successMsg.replace("%1\$s", fileName), succeeded = true)
                     }
                 } catch (t: Throwable) {
                     t.printStackTrace()
@@ -254,13 +247,13 @@ class PdfToolsViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
 
-                    failMsg.replace("%1\$s", t.message ?: "")
+                    OperationResult(failMsg.replace("%1\$s", t.message ?: ""))
                 } finally {
                     tempFile?.delete()
                 }
             }
+            result.publish(outcome)
             _isLoading.value = false
-            _resultMessage.value = result
         }
     }
 

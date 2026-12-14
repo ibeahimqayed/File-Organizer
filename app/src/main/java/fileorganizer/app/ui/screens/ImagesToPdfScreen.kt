@@ -44,7 +44,7 @@ fun ImagesToPdfScreen(
     val selectedImages by viewModel.selectedImages.collectAsState()
     val isConverting by viewModel.isConverting.collectAsState()
     val progress by viewModel.progress.collectAsState()
-    val resultMessage by viewModel.resultMessage.collectAsState()
+    val result by viewModel.result.outcome.collectAsState()
 
     val maxLimitMsg = stringResource(id = R.string.img_pdf_max_limit)
 
@@ -85,7 +85,7 @@ fun ImagesToPdfScreen(
             )
         },
         floatingActionButton = {
-            if (resultMessage?.contains("نجاح") == true || resultMessage?.contains("Success") == true || resultMessage?.contains("success") == true) {
+            if (result?.succeeded == true) {
                 val currentContext = LocalContext.current
                 ExtendedFloatingActionButton(
                     onClick = {
@@ -124,8 +124,7 @@ fun ImagesToPdfScreen(
                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                     )
                     
-                    val context = LocalContext.current
-                    ResultMessageView(resultMessage, context)
+                    OperationResultMessage(viewModel.result)
                     
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
@@ -231,8 +230,9 @@ fun ImagesToPdfScreen(
                     }
                 }
                 
+                if (result?.succeeded == false) OperationResultDialog(viewModel.result)
                 Spacer(modifier = Modifier.height(16.dp))
-                
+
                 if (isConverting) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -247,13 +247,7 @@ fun ImagesToPdfScreen(
                         onClick = { 
                             val successMsg = context.getString(R.string.img2pdf_success, "%1\$s")
                             val failMsg = context.getString(R.string.img2pdf_failed, "%1\$s")
-                            if (selectedImages.isEmpty()) {
-                                viewModel.convertToPdf(context, successMsg, failMsg)
-                            } else {
-                                fileorganizer.app.utils.AdHelper.showInterstitialAd(context) {
-                                    viewModel.convertToPdf(context, successMsg, failMsg)
-                                }
-                            }
+                            viewModel.convertToPdf(context, successMsg, failMsg)
                         },
                         modifier = Modifier
                             .fillMaxWidth()

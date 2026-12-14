@@ -38,17 +38,27 @@ class VideoCompressorViewModel(application: Application) : AndroidViewModel(appl
     private val _progress = MutableStateFlow(0f)
     val progress: StateFlow<Float> = _progress.asStateFlow()
 
-    private val _resultMessage = MutableStateFlow<String?>(null)
-    val resultMessage: StateFlow<String?> = _resultMessage.asStateFlow()
+    internal val result = OperationResultState()
+
+    // Callbacks and verification can finish after cancellation or after a retry.
+    private class CompressionRun(val cancelMessage: String) {
+        var encoding = false
+    }
+
+    private var activeRun: CompressionRun? = null
+
+    private suspend fun finish(run: CompressionRun, outcome: OperationResult) {
+        if (activeRun !== run) return
+        activeRun = null
+        result.publish(outcome)
+        _isCompressing.value = false
+        _progress.value = if (outcome.succeeded) 100f else 0f
+    }
 
     fun selectVideo(uri: Uri?) {
         _selectedUri.value = uri
-        _resultMessage.value = null
+        result.clear()
         _progress.value = 0f
-    }
-
-    fun clearResult() {
-        _resultMessage.value = null
     }
 
     fun startCompression(
@@ -60,11 +70,14 @@ class VideoCompressorViewModel(application: Application) : AndroidViewModel(appl
         notSmallerMsg: String,
         qualityProtectedMsg: String
     ) {
+        if (_isCompressing.value) return
         val uri = selectedUri.value ?: return
 
+        val run = CompressionRun(cancelMsg)
+        activeRun = run
         _isCompressing.value = true
         _progress.value = 0f
-        _resultMessage.value = null
+        result.clear()
 
         // Used only when the source bitrate cannot be read. These fallbacks are
         // deliberately gentler than the previous HIGH/MEDIUM mappings.
@@ -85,13 +98,13 @@ class VideoCompressorViewModel(application: Application) : AndroidViewModel(appl
                 getVideoBitrateBps(context, uri)
             }
 
+            if (activeRun !== run) return@launch
+
             // LightCompressor itself uses 2 Mbps as its minimum bitrate threshold.
             // Avoid recompressing an already low-bitrate source because that is where
             // visible blocking/smearing is most likely to appear.
             if (sourceBitrateBps in 1L..2_000_000L) {
-                _isCompressing.value = false
-                _progress.value = 0f
-                _resultMessage.value = qualityProtectedMsg
+                finish(run, OperationResult(qualityProtectedMsg))
                 return@launch
             }
 
@@ -108,6 +121,7 @@ class VideoCompressorViewModel(application: Application) : AndroidViewModel(appl
                 null
             }
 
+            run.encoding = true
             VideoCompressor.start(
                 context = context,
                 uris = listOf(uri),
@@ -126,59 +140,54 @@ class VideoCompressorViewModel(application: Application) : AndroidViewModel(appl
                 ),
                 listener = object : CompressionListener {
                     override fun onProgress(index: Int, percent: Float) {
-                        _progress.value = percent
+                        viewModelScope.launch {
+                            if (activeRun === run) _progress.value = percent
+                        }
                     }
 
-                    override fun onStart(index: Int) {
-                        _isCompressing.value = true
-                    }
+                    override fun onStart(index: Int) = Unit
 
                     override fun onSuccess(index: Int, size: Long, path: String?) {
-                        viewModelScope.launch {
+                        viewModelScope.launch verify@{
+                            if (activeRun !== run) return@verify
+                            run.encoding = false
                             val outputIsValid = verifyCompressedOutputWithRetry(context, path, size)
+                            if (activeRun !== run) return@verify
 
                             if (!outputIsValid) {
                                 deleteInvalidOutput(context, path)
-                                _isCompressing.value = false
-                                _progress.value = 0f
-                                _resultMessage.value = failMsg.replace(
-                                    "%1\$s",
-                                    "Compressed video could not be verified after saving"
-                                )
-                                return@launch
+                                val reason = "Compressed video could not be verified after saving"
+                                finish(run, OperationResult(failMsg.replace("%1\$s", reason)))
+                                return@verify
                             }
 
                             val outputSize = withContext(Dispatchers.IO) {
                                 getCompressedOutputSize(context, path, size)
                             }
 
+                            if (activeRun !== run) return@verify
+
                             // A valid output is not a useful compression result when
                             // it is the same size or larger than the source. Remove the
                             // extra copy instead of reporting a misleading success.
                             if (originalSize > 0L && outputSize > 0L && outputSize >= originalSize) {
                                 deleteInvalidOutput(context, path)
-                                _isCompressing.value = false
-                                _progress.value = 0f
-                                _resultMessage.value = notSmallerMsg
-                                return@launch
+                                finish(run, OperationResult(notSmallerMsg))
+                                return@verify
                             }
 
-                            _isCompressing.value = false
-                            _progress.value = 100f
-                            _resultMessage.value = successMsg
+                            finish(run, OperationResult(successMsg, succeeded = true))
                         }
                     }
 
                     override fun onFailure(index: Int, failureMessage: String) {
-                        _isCompressing.value = false
-                        _progress.value = 0f
-                        _resultMessage.value = failMsg.replace("%1\$s", failureMessage)
+                        viewModelScope.launch {
+                            finish(run, OperationResult(failMsg.replace("%1\$s", failureMessage)))
+                        }
                     }
 
                     override fun onCancelled(index: Int) {
-                        _isCompressing.value = false
-                        _progress.value = 0f
-                        _resultMessage.value = cancelMsg
+                        viewModelScope.launch { finish(run, OperationResult(cancelMsg)) }
                     }
                 }
             )
@@ -350,6 +359,8 @@ class VideoCompressorViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun cancelCompression() {
-        VideoCompressor.cancel()
+        val run = activeRun ?: return
+        viewModelScope.launch { finish(run, OperationResult(run.cancelMessage)) }
+        if (run.encoding) VideoCompressor.cancel()
     }
 }

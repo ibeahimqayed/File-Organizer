@@ -2,7 +2,12 @@ package fileorganizer.app.utils
 
 import android.app.Activity
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.MainThread
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.FullScreenContentCallback
@@ -10,12 +15,36 @@ import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 object AdHelper {
     private const val TAG = "AdHelper"
     private const val AD_UNIT_ID = "ca-app-pub-5529222451841351/3631189983"
 
+    private const val MAX_START_DELAY_MS = 250L
+    private var historyStore: InterstitialHistoryStore? = null
+    private var policy: InterstitialPolicy? = null
+
+    @MainThread
+    fun initializeHistory(context: Context) {
+        if (historyStore == null) historyStore = InterstitialHistoryStore(context.applicationContext)
+    }
+
+    @MainThread
+    internal suspend fun recordSuccess() {
+        if (BillingManager.isPremium.value) return
+        val store = historyStore ?: return
+        val timing = store.restored.await()
+        policy = timing
+        timing.recordSuccess()
+        // Wait for a durable local count before publishing the result, off the main thread.
+        store.save(timing.history).await()
+    }
+
     private var mInterstitialAd: InterstitialAd? = null
+    private var loadedAtMs = 0L
     private var isAdLoading = false
     private var isMobileAdsInitialized = false
     private var isMobileAdsInitializing = false
@@ -104,96 +133,126 @@ object AdHelper {
             return
         }
 
-        if (!isMobileAdsInitialized || mInterstitialAd != null || isAdLoading) return
+        if (!isMobileAdsInitialized || isAdLoading || policy?.isShowing == true) return
+        if (freshAd(SystemClock.elapsedRealtime()) != null) return
 
         isAdLoading = true
         Log.d(TAG, "Loading interstitial ad.")
-        val adRequest = AdRequest.Builder().build()
-
-        InterstitialAd.load(
-            context,
-            AD_UNIT_ID,
-            adRequest,
-            object : InterstitialAdLoadCallback() {
-                override fun onAdFailedToLoad(adError: LoadAdError) {
-                    Log.e(
-                        TAG,
-                        "Ad failed to load: code=${adError.code}, " +
-                            "domain=${adError.domain}, message=${adError.message}"
-                    )
-                    mInterstitialAd = null
-                    isAdLoading = false
-                }
-
-                override fun onAdLoaded(interstitialAd: InterstitialAd) {
-                    isAdLoading = false
-                    if (isBlockedByEntitlement()) {
-                        Log.d(TAG, "Loaded ad discarded because entitlement now blocks ads.")
-                        mInterstitialAd = null
-                        return
-                    }
-                    Log.d(TAG, "Interstitial ad loaded successfully.")
-                    mInterstitialAd = interstitialAd
-                }
+        val callback = object : InterstitialAdLoadCallback() {
+            override fun onAdFailedToLoad(adError: LoadAdError) {
+                isAdLoading = false
+                Log.e(TAG, "Ad failed to load: ${adError.domain} ${adError.code} ${adError.message}")
             }
-        )
+
+            override fun onAdLoaded(interstitialAd: InterstitialAd) {
+                isAdLoading = false
+                if (isBlockedByEntitlement()) {
+                    Log.d(TAG, "Loaded ad discarded because entitlement now blocks ads.")
+                    return
+                }
+                Log.d(TAG, "Interstitial ad loaded successfully.")
+                loadedAtMs = SystemClock.elapsedRealtime()
+                mInterstitialAd = interstitialAd
+            }
+        }
+        try {
+            InterstitialAd.load(context.applicationContext, AD_UNIT_ID, AdRequest.Builder().build(), callback)
+        } catch (e: RuntimeException) {
+            isAdLoading = false
+            Log.e(TAG, "Ad request failed.", e)
+        }
     }
 
-    fun showInterstitialAd(context: Context, onAdDismissed: () -> Unit) {
-        Log.d(
-            TAG,
-            "showInterstitialAd: entitlementReady=${BillingManager.entitlementReady.value}, " +
-                "isPremium=${BillingManager.isPremium.value}, " +
-                "adReady=${mInterstitialAd != null}"
-        )
-
+    /** Only call from the user's explicit acknowledgement of a successful result. */
+    @MainThread
+    fun showAfterSuccess(context: Context) {
         if (isBlockedByEntitlement()) {
-            Log.d(TAG, "Ad show skipped: Premium entitlement or UMP consent not ready.")
-            onAdDismissed()
+            clearInterstitialAd()
             return
         }
 
-        val activity = findActivity(context)
-        if (activity != null && mInterstitialAd != null) {
-            mInterstitialAd?.fullScreenContentCallback = object : FullScreenContentCallback() {
-                override fun onAdDismissedFullScreenContent() {
-                    Log.d(TAG, "Ad dismissed fullscreen content.")
-                    mInterstitialAd = null
-                    loadInterstitialAd(activity)
-                    onAdDismissed()
-                }
+        val activity = findActivity(context) ?: return
+        val owner = activity as? LifecycleOwner ?: return
+        fun inForeground() = !activity.isFinishing && !activity.isDestroyed &&
+            owner.lifecycle.currentState == Lifecycle.State.RESUMED
+        if (!inForeground()) return
 
-                override fun onAdFailedToShowFullScreenContent(adError: AdError) {
-                    Log.e(
-                        TAG,
-                        "Ad failed to show: code=${adError.code}, " +
-                            "domain=${adError.domain}, message=${adError.message}"
-                    )
-                    mInterstitialAd = null
-                    loadInterstitialAd(activity)
-                    onAdDismissed()
-                }
+        val store = historyStore ?: return
+        val policy = policy ?: return
+        val now = SystemClock.elapsedRealtime()
+        val ad = freshAd(now)
+        val appContext = activity.applicationContext
+        val shouldShow = policy.tryShowAfterSuccess(now, adReady = ad != null)
+        if (ad == null) {
+            // Loading can only prepare for a future acknowledgement.
+            if (!policy.isShowing) loadInterstitialAd(appContext)
+            return
+        }
+        if (!shouldShow) return
+        val reservation = store.save(policy.history)
 
+        mInterstitialAd = null
+        var finished = false
+        fun finish() {
+            if (finished) return
+            finished = true
+            policy.onFinished(SystemClock.elapsedRealtime())
+            store.save(policy.history)
+            loadInterstitialAd(appContext)
+        }
+
+        try {
+            ad.fullScreenContentCallback = object : FullScreenContentCallback() {
                 override fun onAdShowedFullScreenContent() {
                     Log.d(TAG, "Ad showed fullscreen content.")
                 }
+
+                override fun onAdDismissedFullScreenContent() {
+                    Log.d(TAG, "Ad dismissed fullscreen content.")
+                    finish()
+                }
+
+                override fun onAdFailedToShowFullScreenContent(adError: AdError) {
+                    Log.e(TAG, "Ad failed to show: ${adError.domain} ${adError.code} ${adError.message}")
+                    finish()
+                }
             }
-            mInterstitialAd?.show(activity)
-        } else {
-            Log.d(
-                TAG,
-                "Interstitial ad not ready. activityAvailable=${activity != null}; requesting load."
-            )
-            if (activity != null) {
-                loadInterstitialAd(activity)
+            // A process killed inside the SDK must not regain the previous ad opportunity.
+            // Skip a slow write instead of presenting an ad after the user moves on.
+            owner.lifecycleScope.launch {
+                try {
+                    val saved = withTimeoutOrNull(MAX_START_DELAY_MS) { reservation.await() }
+                    val startMs = SystemClock.elapsedRealtime()
+                    if (saved != true || startMs - now > MAX_START_DELAY_MS ||
+                        !inForeground() || isBlockedByEntitlement() ||
+                        !InterstitialPolicy.isFresh(loadedAtMs, startMs)
+                    ) {
+                        finish()
+                        return@launch
+                    }
+                    ad.show(activity)
+                } catch (e: CancellationException) {
+                    finish()
+                    throw e
+                } catch (e: RuntimeException) {
+                    Log.e(TAG, "Ad show failed.", e)
+                    finish()
+                }
             }
-            onAdDismissed()
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "Ad show failed.", e)
+            finish()
         }
     }
 
+    private fun freshAd(nowMs: Long): InterstitialAd? {
+        if (!InterstitialPolicy.isFresh(loadedAtMs, nowMs)) clearInterstitialAd()
+        return mInterstitialAd
+    }
+
     private fun clearInterstitialAd() {
+        // Only the outstanding request may clear isAdLoading.
         mInterstitialAd = null
-        isAdLoading = false
     }
 
     private fun findActivity(context: Context): Activity? {

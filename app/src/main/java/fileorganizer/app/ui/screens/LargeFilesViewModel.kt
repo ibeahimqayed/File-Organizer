@@ -44,12 +44,7 @@ class LargeFilesViewModel(application: Application) : AndroidViewModel(applicati
     private val _searchFailed = MutableStateFlow(false)
     val searchFailed: StateFlow<Boolean> = _searchFailed.asStateFlow()
 
-    private val _resultMessage = MutableStateFlow<String?>(null)
-    val resultMessage: StateFlow<String?> = _resultMessage.asStateFlow()
-
-    fun clearResultMessage() {
-        _resultMessage.value = null
-    }
+    internal val result = OperationResultState()
 
     val totalPages: Int
         get() = Math.ceil(_allFiles.value.size.toDouble() / pageSize).toInt()
@@ -207,6 +202,7 @@ class LargeFilesViewModel(application: Application) : AndroidViewModel(applicati
         if (selected.isEmpty()) return
 
         _isBusy.value = true
+        result.clear()
 
         viewModelScope.launch {
             try {
@@ -216,26 +212,26 @@ class LargeFilesViewModel(application: Application) : AndroidViewModel(applicati
 
                 withContext(Dispatchers.IO) {
                     filesToDelete.forEach { fileItem ->
-                        val result = deleteFileAndConfirm(fileItem)
-                        if (result.deleted) successCount++
-                        if (result.permissionDenied) permissionDenied = true
+                        val attempt = deleteFileAndConfirm(fileItem)
+                        if (attempt.deleted) successCount++
+                        if (attempt.permissionDenied) permissionDenied = true
                     }
                 }
 
                 clearSelection()
 
-                val failedCount = filesToDelete.size - successCount
-                _resultMessage.value = when {
-                    successCount > 0 && failedCount > 0 -> {
+                when {
+                    successCount > 0 && successCount == selected.size ->
+                        result.success(successMsg.replace("%1\$d", successCount.toString()))
+                    successCount > 0 -> result.failure(
                         getApplication<Application>().getString(
                             R.string.delete_partial_result,
                             successCount,
-                            failedCount
+                            selected.size - successCount
                         )
-                    }
-                    permissionDenied && successCount == 0 -> permissionFailMsg
-                    successCount > 0 -> successMsg.replace("%1\$d", successCount.toString())
-                    else -> failMsg
+                    )
+                    permissionDenied -> result.failure(permissionFailMsg)
+                    else -> result.failure(failMsg)
                 }
             } finally {
                 _isBusy.value = false

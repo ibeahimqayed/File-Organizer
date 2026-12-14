@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.VideoFile
@@ -29,7 +31,6 @@ fun VideoCompressorScreen(
     val selectedUri by viewModel.selectedUri.collectAsState()
     val isCompressing by viewModel.isCompressing.collectAsState()
     val progress by viewModel.progress.collectAsState()
-    val resultMessage by viewModel.resultMessage.collectAsState()
 
     var selectedQuality by remember { mutableStateOf(CompressQuality.HIGH) }
 
@@ -61,6 +62,7 @@ fun VideoCompressorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .then(if (selectedUri != null) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -165,17 +167,15 @@ fun VideoCompressorScreen(
                     
                     Button(
                         onClick = {
-                            fileorganizer.app.utils.AdHelper.showInterstitialAd(context) {
-                                viewModel.startCompression(
-                                    context = context,
-                                    quality = selectedQuality,
-                                    successMsg = successMsg,
-                                    failMsg = failMsg,
-                                    cancelMsg = cancelMsg,
-                                    notSmallerMsg = notSmallerMsg,
-                                    qualityProtectedMsg = qualityProtectedMsg
-                                )
-                            }
+                            viewModel.startCompression(
+                                context = context,
+                                quality = selectedQuality,
+                                successMsg = successMsg,
+                                failMsg = failMsg,
+                                cancelMsg = cancelMsg,
+                                notSmallerMsg = notSmallerMsg,
+                                qualityProtectedMsg = qualityProtectedMsg
+                            )
                         },
                         modifier = Modifier.fillMaxWidth().height(56.dp)
                     ) {
@@ -191,14 +191,7 @@ fun VideoCompressorScreen(
                     }
                 }
                 
-                if (resultMessage != null) {
-                    Spacer(modifier = Modifier.height(24.dp))
-                    Text(
-                        text = resultMessage!!,
-                        color = if (resultMessage!!.contains("Movies/FileKit") || resultMessage!!.contains("نجاح") || resultMessage!!.contains("Success")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                OperationResultMessage(viewModel.result)
             }
         }
     }

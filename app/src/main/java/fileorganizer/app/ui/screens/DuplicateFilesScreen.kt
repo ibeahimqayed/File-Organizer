@@ -160,8 +160,8 @@ fun DuplicateFilesScreen(
                     TextButton(
                         enabled = !isBusy,
                         onClick = {
-                            showDeleteDialog = false
-                            fileorganizer.app.utils.AdHelper.showInterstitialAd(context) {
+                            if (showDeleteDialog) {
+                                showDeleteDialog = false
                                 viewModel.deleteSelectedFiles(successMsg, failMsg, permissionFailMsg)
                             }
                         }
@@ -180,20 +180,7 @@ fun DuplicateFilesScreen(
             )
         }
 
-        val resultMessage by viewModel.resultMessage.collectAsState()
-        if (resultMessage != null) {
-            AlertDialog(
-                onDismissRequest = { viewModel.clearResultMessage() },
-                text = { Text(resultMessage!!, style = MaterialTheme.typography.bodyLarge) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        viewModel.clearResultMessage()
-                    }) {
-                        Text(stringResource(id = R.string.action_ok))
-                    }
-                }
-            )
-        }
+        OperationResultDialog(viewModel.result)
     }
 }
 
