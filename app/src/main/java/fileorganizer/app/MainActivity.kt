@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
       e.printStackTrace()
     }
 
+    fileorganizer.app.utils.AdHelper.initializeHistory(applicationContext)
+
     // Billing checks Premium entitlement first. AdHelper initializes AdMob only
     // after Google Play confirms the user is not Premium.
     try {

@@ -89,7 +89,7 @@ class ImagesToPdfViewModel : ViewModel() {
             result.clear()
             
             try {
-                withContext(Dispatchers.IO) {
+                val savedName = withContext(Dispatchers.IO) {
                     val pdfDocument = PdfDocument()
                     val tempImages = mutableListOf<File>()
                     var outputUri: Uri? = null
@@ -233,11 +233,7 @@ class ImagesToPdfViewModel : ViewModel() {
                             throw IllegalStateException("Saved PDF could not be verified")
                         }
 
-                        withContext(Dispatchers.Main) {
-                            _progress.value = 100
-                            result.success(successMsg.replace("%1\$s", fileName))
-                            _selectedImages.value = emptyList()
-                        }
+                        fileName
                     } catch (t: Throwable) {
                         outputUri?.let { uri -> deleteOutput(context, uri) }
                         throw t
@@ -257,6 +253,10 @@ class ImagesToPdfViewModel : ViewModel() {
                         }
                     }
                 }
+                // The output is verified and closed. Recording success must not trigger file cleanup.
+                result.success(successMsg.replace("%1\$s", savedName))
+                _progress.value = 100
+                _selectedImages.value = emptyList()
             } catch (t: Throwable) {
                 t.printStackTrace()
                 withContext(Dispatchers.Main) {

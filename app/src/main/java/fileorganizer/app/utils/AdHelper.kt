@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.annotation.MainThread
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.FullScreenContentCallback
@@ -14,12 +15,34 @@ import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 object AdHelper {
     private const val TAG = "AdHelper"
     private const val AD_UNIT_ID = "ca-app-pub-5529222451841351/3631189983"
 
-    private val policy = InterstitialPolicy()
+    private const val MAX_START_DELAY_MS = 250L
+    private var historyStore: InterstitialHistoryStore? = null
+    private var policy: InterstitialPolicy? = null
+
+    @MainThread
+    fun initializeHistory(context: Context) {
+        if (historyStore == null) historyStore = InterstitialHistoryStore(context.applicationContext)
+    }
+
+    @MainThread
+    internal suspend fun recordSuccess() {
+        if (BillingManager.isPremium.value) return
+        val store = historyStore ?: return
+        val timing = store.restored.await()
+        policy = timing
+        timing.recordSuccess()
+        // Wait for a durable local count before publishing the result, off the main thread.
+        store.save(timing.history).await()
+    }
+
     private var mInterstitialAd: InterstitialAd? = null
     private var loadedAtMs = 0L
     private var isAdLoading = false
@@ -110,7 +133,7 @@ object AdHelper {
             return
         }
 
-        if (!isMobileAdsInitialized || isAdLoading || policy.isShowing) return
+        if (!isMobileAdsInitialized || isAdLoading || policy?.isShowing == true) return
         if (freshAd(SystemClock.elapsedRealtime()) != null) return
 
         isAdLoading = true
@@ -149,10 +172,13 @@ object AdHelper {
         }
 
         val activity = findActivity(context) ?: return
-        if (activity.isFinishing || activity.isDestroyed ||
-            (activity as? LifecycleOwner)?.lifecycle?.currentState != Lifecycle.State.RESUMED
-        ) return
+        val owner = activity as? LifecycleOwner ?: return
+        fun inForeground() = !activity.isFinishing && !activity.isDestroyed &&
+            owner.lifecycle.currentState == Lifecycle.State.RESUMED
+        if (!inForeground()) return
 
+        val store = historyStore ?: return
+        val policy = policy ?: return
         val now = SystemClock.elapsedRealtime()
         val ad = freshAd(now)
         val appContext = activity.applicationContext
@@ -163,6 +189,7 @@ object AdHelper {
             return
         }
         if (!shouldShow) return
+        val reservation = store.save(policy.history)
 
         mInterstitialAd = null
         var finished = false
@@ -170,6 +197,7 @@ object AdHelper {
             if (finished) return
             finished = true
             policy.onFinished(SystemClock.elapsedRealtime())
+            store.save(policy.history)
             loadInterstitialAd(appContext)
         }
 
@@ -189,7 +217,28 @@ object AdHelper {
                     finish()
                 }
             }
-            ad.show(activity)
+            // A process killed inside the SDK must not regain the previous ad opportunity.
+            // Skip a slow write instead of presenting an ad after the user moves on.
+            owner.lifecycleScope.launch {
+                try {
+                    val saved = withTimeoutOrNull(MAX_START_DELAY_MS) { reservation.await() }
+                    val startMs = SystemClock.elapsedRealtime()
+                    if (saved != true || startMs - now > MAX_START_DELAY_MS ||
+                        !inForeground() || isBlockedByEntitlement() ||
+                        !InterstitialPolicy.isFresh(loadedAtMs, startMs)
+                    ) {
+                        finish()
+                        return@launch
+                    }
+                    ad.show(activity)
+                } catch (e: CancellationException) {
+                    finish()
+                    throw e
+                } catch (e: RuntimeException) {
+                    Log.e(TAG, "Ad show failed.", e)
+                    finish()
+                }
+            }
         } catch (e: RuntimeException) {
             Log.e(TAG, "Ad show failed.", e)
             finish()

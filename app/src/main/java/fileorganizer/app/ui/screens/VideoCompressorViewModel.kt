@@ -47,12 +47,12 @@ class VideoCompressorViewModel(application: Application) : AndroidViewModel(appl
 
     private var activeRun: CompressionRun? = null
 
-    private fun finish(run: CompressionRun, outcome: OperationResult) {
+    private suspend fun finish(run: CompressionRun, outcome: OperationResult) {
         if (activeRun !== run) return
         activeRun = null
+        result.publish(outcome)
         _isCompressing.value = false
         _progress.value = if (outcome.succeeded) 100f else 0f
-        result.publish(outcome)
     }
 
     fun selectVideo(uri: Uri?) {
@@ -360,7 +360,7 @@ class VideoCompressorViewModel(application: Application) : AndroidViewModel(appl
 
     fun cancelCompression() {
         val run = activeRun ?: return
-        finish(run, OperationResult(run.cancelMessage))
+        viewModelScope.launch { finish(run, OperationResult(run.cancelMessage)) }
         if (run.encoding) VideoCompressor.cancel()
     }
 }

@@ -135,8 +135,8 @@ class PdfToolsViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             }
-            _isLoading.value = false
             result.publish(outcome)
+            _isLoading.value = false
         }
     }
 
@@ -252,8 +252,8 @@ class PdfToolsViewModel(application: Application) : AndroidViewModel(application
                     tempFile?.delete()
                 }
             }
-            _isLoading.value = false
             result.publish(outcome)
+            _isLoading.value = false
         }
     }
 

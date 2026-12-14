@@ -1,5 +1,6 @@
 package fileorganizer.app.ui.screens
 
+import fileorganizer.app.utils.AdHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -10,17 +11,22 @@ internal class OperationResult(
     val acknowledged: Boolean = false
 )
 
-internal class OperationResultState {
+internal class OperationResultState(
+    private val onSuccess: suspend () -> Unit = AdHelper::recordSuccess
+) {
     private val current = MutableStateFlow<OperationResult?>(null)
     val outcome = current.asStateFlow()
 
-    fun publish(result: OperationResult) {
+    suspend fun publish(result: OperationResult) {
+        if (result.succeeded && !result.acknowledged) onSuccess()
         current.value = result
     }
 
-    fun success(message: String) = publish(OperationResult(message, succeeded = true))
+    suspend fun success(message: String) = publish(OperationResult(message, succeeded = true))
 
-    fun failure(message: String) = publish(OperationResult(message))
+    fun failure(message: String) {
+        current.value = OperationResult(message)
+    }
 
     fun clear() {
         current.value = null
@@ -30,7 +36,7 @@ internal class OperationResultState {
         current.compareAndSet(result, null)
     }
 
-    // Only the first confirmation of the currently displayed success counts.
+    // Only the first confirmation of this result can offer an ad.
     // Preserve the saved-file shortcut until the user starts a new task.
     fun confirm(result: OperationResult): Boolean {
         if (!result.succeeded) {
